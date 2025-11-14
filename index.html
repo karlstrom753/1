@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="UTF-8">
+<title>3D Innebandy Shooter Deluxe</title>
+<style>
+  body { margin: 0; overflow: hidden; font-family: Arial, sans-serif; background: #111; }
+  #hud {
+    position: absolute; top: 10px; left: 10px;
+    color: white; background: rgba(0,0,0,0.5);
+    padding: 10px 15px; border-radius: 10px;
+    font-size: 18px; z-index: 10;
+  }
+  #shop {
+    position: absolute; bottom: 15px; right: 15px;
+    width: 230px; color: white;
+    background: rgba(0,0,0,0.5);
+    padding: 15px; border-radius: 12px;
+    border: 2px solid #ffffff66; z-index:10;
+  }
+  button {
+    width: 100%; padding: 10px; border-radius: 8px;
+    background: #ff8a00; border: none; cursor: pointer;
+    font-weight: bold;
+  }
+  button:hover { background: #ffaa33; }
+</style>
+</head>
+<body>
+
+<div id="hud">
+  Coins: <span id="coins">0</span> |
+  Highscore: <span id="highscore">0</span>
+</div>
+
+<div id="shop">
+  <h3>Shop</h3>
+  Klubba nivå: <span id="stickLvl">1</span>
+  <button id="buyStick">Uppgradera klubba (50 coins)</button>
+  <p id="msg"></p>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.158.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.158.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+// ------------------ BASIC SETUP ------------------
+let scene = new THREE.Scene();
+scene.background = new THREE.Color(0x87ceeb); // himmelsblå bakgrund
+
+let camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 2000);
+camera.position.set(0, 150, 400);
+
+let renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+let controls = new THREE.OrbitControls(camera, renderer.domElement);
+controls.enablePan = false;
+controls.enableZoom = false;
+controls.target.set(0,50,0);
+
+// ------------------ LIGHT ------------------
+let ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
+scene.add(ambientLight);
+
+let directionalLight = new THREE.DirectionalLight(0xffffff, 1);
+directionalLight.position.set(100, 300, 200);
+directionalLight.castShadow = true;
+directionalLight.shadow.mapSize.width = 2048;
+directionalLight.shadow.mapSize.height = 2048;
+scene.add(directionalLight);
+
+// ------------------ ARENA ------------------
+let floorMat = new THREE.MeshPhongMaterial({color:0x228B22});
+let floor = new THREE.Mesh(new THREE.PlaneGeometry(800,600), floorMat);
+floor.rotation.x = -Math.PI/2;
+floor.receiveShadow = true;
+scene.add(floor);
+
+// Väggar
+let wallMat = new THREE.MeshPhongMaterial({color:0xaaaaaa});
+let backWall = new THREE.Mesh(new THREE.PlaneGeometry(800,200), wallMat);
+backWall.position.set(0,100,-300);
+scene.add(backWall);
+
+let sideWallL = new THREE.Mesh(new THREE.PlaneGeometry(600,200), wallMat);
+sideWallL.position.set(-400,100,0);
+sideWallL.rotation.y = Math.PI/2;
+scene.add(sideWallL);
+
+let sideWallR = new THREE.Mesh(new THREE.PlaneGeometry(600,200), wallMat);
+sideWallR.position.set(400,100,0);
+sideWallR.rotation.y = -Math.PI/2;
+scene.add(sideWallR);
+
+// ------------------ GOAL ------------------
+let goalWidth=200, goalHeight=120, goalDepth=40;
+let goalMat = new THREE.MeshPhongMaterial({color:0xff0000});
+let goalFrame = new THREE.Mesh(new THREE.BoxGeometry(goalWidth, goalHeight, 10), goalMat);
+goalFrame.position.set(0,goalHeight/2,-250);
+goalFrame.castShadow = true;
+scene.add(goalFrame);
+
+// Net
+let netMat = new THREE.MeshBasicMaterial({color:0x000000, wireframe:true});
+let net = new THREE.Mesh(new THREE.BoxGeometry(goalWidth-10, goalHeight-10, goalDepth), netMat);
+net.position.set(0,goalHeight/2,-250+goalDepth/2);
+scene.add(net);
+
+// ------------------ PLAYER ------------------
+let stickLevel = 1;
+let playerMat = new THREE.MeshPhongMaterial({color:0xffffff});
+let playerGeo = new THREE.CylinderGeometry(15,15,40,12);
+let player = new THREE.Mesh(playerGeo, playerMat);
+player.position.set(0,20,200);
+player.castShadow = true;
+scene.add(player);
+
+let stickMat = new THREE.MeshPhongMaterial({color:0xd68c4d});
+let stickGeo = new THREE.BoxGeometry(5,5,80);
+let stick = new THREE.Mesh(stickGeo, stickMat);
+stick.position.set(0,20,200-40);
+stick.castShadow = true;
+scene.add(stick);
+
+// ------------------ BALL ------------------
+let ballMat = new THREE.MeshPhongMaterial({color:0xffffff});
+let ballGeo = new THREE.SphereGeometry(5,16,16);
+let ball = null;
+
+// ------------------ GOALIE ------------------
+let goalieMat = new THREE.MeshPhongMaterial({color:0xff0000});
+let goalieGeo = new THREE.BoxGeometry(30,60,10);
+let goalie = new THREE.Mesh(goalieGeo, goalieMat);
+goalie.position.set(0,30,-220);
+goalie.castShadow = true;
+scene.add(goalie);
+let goalieDir = 1;
+
+// ------------------ HUD ------------------
+let coins = 0;
+let highscore = Number(localStorage.getItem("realFloorballHighscore")||0);
+document.getElementById("highscore").textContent = highscore;
+
+// ------------------ MOUSE AIM ------------------
+let mouse = new THREE.Vector2();
+document.addEventListener('mousemove', e => {
+  mouse.x = (e.clientX/window.innerWidth)*2-1;
+  mouse.y = -(e.clientY/window.innerHeight)*2+1;
+});
+
+// ------------------ SHOOT ------------------
+document.addEventListener('click', () => {
+  if(!ball) shootBall();
+});
+
+function shootBall(){
+  let ballMesh = new THREE.Mesh(ballGeo, ballMat);
+  ballMesh.position.set(player.position.x, player.position.y+10, player.position.z-40);
+  ballMesh.castShadow = true;
+  scene.add(ballMesh);
+  ball = {mesh:ballMesh, velocity:new THREE.Vector3((mouse.x)*15,(mouse.y+0.5)*15,-30-(stickLevel*2))};
+}
+
+// ------------------ SHOP ------------------
+document.getElementById("buyStick").onclick = ()=>{
+  const msg=document.getElementById("msg");
+  if(coins>=50){
+    coins-=50;
+    stickLevel++;
+    stick.material.color.setHSL(Math.random(),0.8,0.5); // färgändring
+    msg.textContent="Klubban uppgraderad!";
+    document.getElementById("stickLvl").textContent=stickLevel;
+  } else {
+    msg.textContent="Inte tillräckligt med coins!";
+  }
+  document.getElementById("coins").textContent=coins;
+  setTimeout(()=>msg.textContent="",2500);
+};
+
+// ------------------ ANIMATION ------------------
+function animate(){
+  requestAnimationFrame(animate);
+
+  // Målvakt rörelse
+  goalie.position.x += goalieDir*1.5;
+  if(goalie.position.x>80||goalie.position.x<-80) goalieDir*=-1;
+
+  // Ball rörelse
+  if(ball){
+    ball.mesh.position.add(ball.velocity);
+
+    // Kollision med mål
+    let dx=Math.abs(ball.mesh.position.x-goalFrame.position.x);
+    let dy=Math.abs(ball.mesh.position.y-goalFrame.position.y);
+    let dz=ball.mesh.position.z-(goalFrame.position.z);
+    if(dx<goalWidth/2 && dy<goalHeight/2 && dz<0){
+      scene.remove(ball.mesh);
+      ball=null;
+      coins+=20;
+      document.getElementById("coins").textContent=coins;
+      if(coins>highscore){
+        highscore=coins;
+        document.getElementById("highscore").textContent=highscore;
+        localStorage.setItem("realFloorballHighscore",coins);
+      }
+    }
+
+    // Kollision med målvakt
+    if(ball && Math.abs(ball.mesh.position.x-goalie.position.x)<25 &&
+       Math.abs(ball.mesh.position.y-goalie.position.y)<30 &&
+       Math.abs(ball.mesh.position.z-goalie.position.z)<15){
+      scene.remove(ball.mesh);
+      ball=null;
+    }
+
+    // Out of bounds
+    if(ball && (Math.abs(ball.mesh.position.x)>400||ball.mesh.position.y>20
